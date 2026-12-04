@@ -62,7 +62,7 @@ export default function BitcoinRangeLookupPage({ active }: { active: boolean }) 
 
   function handleSearch(event: FormEvent<HTMLFormElement>, resumeKey?: string) {
     event.preventDefault();
-    
+
     if (searching) {
       workersRef.current.forEach(w => {
         w.postMessage({ type: 'stop' });
@@ -98,7 +98,7 @@ export default function BitcoinRangeLookupPage({ active }: { active: boolean }) 
 
       const numThreads = Math.min(8, Math.max(4, navigator.hardwareConcurrency || 4));
       const chunkSize = totalKeys / BigInt(numThreads);
-      
+
       let totalSpeed = 0;
       let finishedWorkers = 0;
       const speedMap = new Map<Worker, number>();
@@ -123,7 +123,7 @@ export default function BitcoinRangeLookupPage({ active }: { active: boolean }) 
             setCurrentKey(message.currentKeyHex);
             setAttempts(prev => prev + message.attempts);
             if (message.percent !== undefined) setProgressPercent(message.percent);
-            
+
             void saveSearchProgress('range_lookup_state', {
               cursor: message.currentKeyHex,
               targetAddress,
@@ -133,14 +133,14 @@ export default function BitcoinRangeLookupPage({ active }: { active: boolean }) 
           } else if (message.type === 'found') {
             // 🛠️ هنا فين كنجيبو الرصيد (Balance) من الـ API
             const balance = chain === 'btc' ? await fetchBitcoinBalance(message.result.address) : 'N/A';
-            
+
             // 🛠️ هنا فين كنعرضو الـ WIF والـ Hex اللي جايين من الـ Worker
-            setMatch({ 
-              ...message.result, 
+            setMatch({
+              ...message.result,
               balance: balance,
               privateKeyWif: message.result.privateKeyWif // الـ WIF من الـ Worker
             });
-            
+
             setStatus('Found');
             setSearching(false);
             setNotice('Target private key found successfully!');
@@ -325,7 +325,7 @@ export default function BitcoinRangeLookupPage({ active }: { active: boolean }) 
       {match && (
         <div style={{ marginTop: '20px', padding: '16px', background: 'hsl(var(--background))', border: '2px solid #e77732', borderRadius: '10px' }}>
           <div style={{ color: '#ffbd72', fontWeight: 700, marginBottom: '8px' }}><Sparkles size={14} style={{ display: 'inline', marginRight: 4 }} /> MATCH FOUND!</div>
-          
+
           <div style={{ fontSize: '12px', marginBottom: '6px' }}>
             <span style={{ color: 'hsl(var(--muted-foreground))' }}>Address:</span>
             <code style={{ display: 'block', color: 'hsl(var(--foreground))', wordBreak: 'break-all', overflowWrap: 'anywhere' }}>{match.address}</code>

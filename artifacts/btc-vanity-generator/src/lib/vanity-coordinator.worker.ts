@@ -279,7 +279,7 @@ coordinator.onmessage = (event) => {
           finishWithError('A CPU worker stopped unexpectedly.');
         }
       };
-      
+
       // 🚀 تمرير بيانات المهام مع إرسال الـ engine المحدد للأطفال Workers
       worker.postMessage({ ...tasks[index], engine, type: 'start' });
     });

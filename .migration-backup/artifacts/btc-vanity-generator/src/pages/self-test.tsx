@@ -14,7 +14,7 @@ export default function SelfTestPage() {
   const startSearch = () => {
     setIsSearching(true);
     setOutput('Starting Plutus Default Search...\n===============================\n');
-    
+
     // فتح اتصال مباشر مع FastAPI باش ناخدو اللوغات (Streaming)
     eventSourceRef.current = new EventSource(`${BACKEND_URL}/api/stream-search`);
 

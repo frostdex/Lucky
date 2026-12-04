@@ -17,13 +17,13 @@ export default function FinderPage() {
   const [match, setMatch] = useState<any>(null);
   const [error, setError] = useState('');
   const [searching, setSearching] = useState(false);
-  
+
   const workersRef = useRef<Worker[]>([]);
   const hdControllerRef = useRef<AbortController | null>(null);
 
   function handleSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    
+
     if (searching) {
       if (mode === 'hd') {
         hdControllerRef.current?.abort();
@@ -110,7 +110,7 @@ export default function FinderPage() {
 
       const numThreads = Math.min(8, Math.max(4, navigator.hardwareConcurrency || 4));
       const chunkSize = totalKeys / BigInt(numThreads);
-      
+
       let totalSpeed = 0;
       let finishedWorkers = 0; // 🛠️ باش نحسبو ملي كيساليو كاملين
       const speedMap = new Map<Worker, number>();
@@ -118,7 +118,7 @@ export default function FinderPage() {
       for (let i = 0; i < numThreads; i++) {
         const chunkStart = startBig + BigInt(i) * chunkSize;
         let chunkEnd = chunkStart + chunkSize - 1n;
-        
+
         if (i === numThreads - 1) chunkEnd = endBig;
 
         const worker = new Worker(new URL('../lib/finder.worker.ts', import.meta.url), { type: 'module' });
@@ -127,14 +127,14 @@ export default function FinderPage() {
 
         worker.onmessage = (event) => {
           const message = event.data;
-          
+
           if (message.type === 'progress') {
             speedMap.set(worker, message.keysPerSecond);
             totalSpeed = Array.from(speedMap.values()).reduce((a, b) => a + b, 0);
-            setProgress({ 
-              index: message.index, 
-              address: message.address, 
-              keysPerSecond: totalSpeed 
+            setProgress({
+              index: message.index,
+              address: message.address,
+              keysPerSecond: totalSpeed
             });
           } else if (message.type === 'found') {
             setMatch(message.result);
@@ -165,7 +165,7 @@ export default function FinderPage() {
           startHex: chunkStart.toString(16),
           endHex: chunkEnd.toString(16),
           targetAddress,
-          chain, 
+          chain,
         });
       }
 

@@ -76,7 +76,7 @@ type GeneratedCandidateRecord = CandidateRecord & { privateKeyHex: string };
 function getMaxCpuWorkers(): number {
   const reportedCores = typeof navigator === 'undefined' ? 2 : navigator.hardwareConcurrency;
   const availableCores = Number.isInteger(reportedCores) && reportedCores > 0 ? reportedCores : 2;
-  const optimizedCores = Math.max(availableCores, 8); 
+  const optimizedCores = Math.max(availableCores, 8);
   return Math.max(1, Math.min(optimizedCores, MAX_CPU_WORKERS));
 }
 

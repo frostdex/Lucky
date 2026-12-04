@@ -129,7 +129,7 @@ export async function findHdAddressByXpub({
     const address = chain === 'btc'
       ? legacyAddressFromPublicKey(child.publicKey)
       : publicKeyToEvmAddress(child.publicKey);
-      
+
     if (address === normalizedTarget) {
       return { index, address };
     }

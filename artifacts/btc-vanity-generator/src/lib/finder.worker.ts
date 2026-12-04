@@ -1,9 +1,9 @@
 /// <reference lib="webworker" />
 
-import { 
-  deriveBitcoinAddress, 
+import {
+  deriveBitcoinAddress,
   deriveBitcoinAddressOnly,
-  privateKeyFromRangeValue 
+  privateKeyFromRangeValue
 } from './bitcoin';
 import { privateKeyToEvmAddressSync } from './evm-address-wasm';
 
@@ -21,11 +21,11 @@ self.onmessage = async (event) => {
   stopped = false;
 
   const { startHex, endHex, targetAddress, chain = 'btc', format = 'legacy' } = msg;
-  
+
   const normalizedTarget = (targetAddress ?? '').trim();
   const targetLower = normalizedTarget.toLowerCase();
   const isBtc = chain === 'btc';
-  
+
   let current: bigint;
   let end: bigint;
   try {
@@ -40,7 +40,7 @@ self.onmessage = async (event) => {
     self.postMessage({ type: 'error', message: 'End key must be >= Start key.' });
     return;
   }
-  
+
   const startedAt = Date.now();
   let attempts = 0;
 
@@ -55,7 +55,7 @@ self.onmessage = async (event) => {
 
     try {
       key = privateKeyFromRangeValue(i);
-      
+
       if (isBtc) {
         address = deriveBitcoinAddressOnly(key, format);
       } else {
@@ -63,7 +63,7 @@ self.onmessage = async (event) => {
       }
     } catch (e: any) {
       attempts++;
-      continue; 
+      continue;
     }
 
     const isMatch = isBtc
@@ -82,20 +82,20 @@ self.onmessage = async (event) => {
         } catch (e) {}
       }
 
-      self.postMessage({ 
-        type: 'found', 
-        result: { 
-          index: i.toString(), 
-          address, 
-          privateKeyHex, 
-          privateKeyWif 
-        } 
+      self.postMessage({
+        type: 'found',
+        result: {
+          index: i.toString(),
+          address,
+          privateKeyHex,
+          privateKeyWif
+        }
       });
       return;
     }
 
     attempts++;
-    
+
     // 🚀 تحديث الشاشة كل 100 محاولة (بدل 5000) باش ما يعلقش فـ النطاقات الصغيرة
     if (attempts % 100 === 0) {
       const elapsedSeconds = Math.max((Date.now() - startedAt) / 1000, 0.001);
@@ -105,11 +105,11 @@ self.onmessage = async (event) => {
         address: address,
         keysPerSecond: Math.floor(attempts / elapsedSeconds),
       });
-      
+
       // إعطاء فرصة للـ Event Loop
       await new Promise((resolve) => setTimeout(resolve, 0));
     }
   }
-  
+
   self.postMessage({ type: 'exhausted' });
 };

@@ -69,10 +69,10 @@ self.onmessage = async (event) => {
 
   stopped = false;
   const { startHex, endHex, targetAddress, chain = 'btc' } = msg;
-  
+
   const isEvm = chain && chain !== 'btc' && chain !== 'bitcoin';
   const target = targetAddress.trim().toLowerCase();
-  
+
   let start: bigint, end: bigint;
   try {
     start = parseBigIntHex(startHex);
@@ -100,9 +100,9 @@ self.onmessage = async (event) => {
     }
 
     try {
-      const pubKey = secp256k1.getPublicKey(privateKey, !isEvm); 
+      const pubKey = secp256k1.getPublicKey(privateKey, !isEvm);
       const address = isEvm ? evmAddress(pubKey) : legacyBtcAddress(pubKey);
-      
+
       const isMatch = isEvm ? address.toLowerCase() === target : address === targetAddress.trim();
 
       if (isMatch) {
@@ -130,13 +130,13 @@ self.onmessage = async (event) => {
     }
 
     attempts++;
-    
+
     // تحديث الشاشة كل 5000 محاولة (هادي كافية باش ما يعلقش)
     if (attempts % 5000 === 0) {
       const elapsedMs = Math.max(1, Date.now() - startedAt);
       const rangeSize = end - start + 1n;
       const progressPercent = Number(((i - start) * 10000n) / rangeSize) / 100;
-      
+
       self.postMessage({
         type: "progress",
         attempts,
@@ -149,6 +149,6 @@ self.onmessage = async (event) => {
       await new Promise((resolve) => setTimeout(resolve, 0));
     }
   }
-  
+
   self.postMessage({ type: 'exhausted', attempts, elapsedMs: Math.max(1, Date.now() - startedAt) });
 };

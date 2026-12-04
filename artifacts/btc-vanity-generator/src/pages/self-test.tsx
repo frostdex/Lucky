@@ -20,7 +20,7 @@ export default function SelfTestPage() {
       // 1. جلب العناوين من الـ API ديال Vercel
       const dbRes = await fetch('/api/get-all-addresses');
       const dbData = await dbRes.json();
-      
+
       if (!dbData.addresses || dbData.addresses.length === 0) {
         throw new Error('Database is empty. Run /api/seed first.');
       }
@@ -38,7 +38,7 @@ export default function SelfTestPage() {
           addresses: dbData.addresses
         })
       });
-      
+
       const workerData = await workerRes.json();
 
       if (!workerData.success) {
@@ -70,7 +70,7 @@ export default function SelfTestPage() {
       </section>
 
       <section className="self-test-page" style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-        
+
         <div className="panel self-test-panel">
           <div className="section-kicker">
             <span className="step-number">01</span>
@@ -84,16 +84,16 @@ export default function SelfTestPage() {
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '15px', marginTop: '20px' }}>
             <label style={{ display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '13px', minWidth: 0 }}>
               <span>Start Hex</span>
-              <input 
-                type="text" 
-                value={startHex} 
-                onChange={(e) => setStartHex(e.target.value)} 
+              <input
+                type="text"
+                value={startHex}
+                onChange={(e) => setStartHex(e.target.value)}
                 disabled={scanning}
-                style={{ 
-                  padding: '12px', 
-                  borderRadius: '8px', 
-                  border: '1px solid hsl(var(--border))', 
-                  background: 'hsl(var(--background))', 
+                style={{
+                  padding: '12px',
+                  borderRadius: '8px',
+                  border: '1px solid hsl(var(--border))',
+                  background: 'hsl(var(--background))',
                   color: 'hsl(var(--foreground))',
                   width: '100%',
                   maxWidth: '100%',
@@ -105,16 +105,16 @@ export default function SelfTestPage() {
             </label>
             <label style={{ display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '13px', minWidth: 0 }}>
               <span>End Hex</span>
-              <input 
-                type="text" 
-                value={endHex} 
-                onChange={(e) => setEndHex(e.target.value)} 
+              <input
+                type="text"
+                value={endHex}
+                onChange={(e) => setEndHex(e.target.value)}
                 disabled={scanning}
-                style={{ 
-                  padding: '12px', 
-                  borderRadius: '8px', 
-                  border: '1px solid hsl(var(--border))', 
-                  background: 'hsl(var(--background))', 
+                style={{
+                  padding: '12px',
+                  borderRadius: '8px',
+                  border: '1px solid hsl(var(--border))',
+                  background: 'hsl(var(--background))',
                   color: 'hsl(var(--foreground))',
                   width: '100%',
                   maxWidth: '100%',
@@ -127,10 +127,10 @@ export default function SelfTestPage() {
           </div>
 
           <div style={{ marginTop: '20px' }}>
-            <button 
-              className="small-button" 
-              type="button" 
-              onClick={startDatabaseScan} 
+            <button
+              className="small-button"
+              type="button"
+              onClick={startDatabaseScan}
               disabled={scanning}
               style={{ width: '100%', justifyContent: 'center', padding: '14px', background: scanning ? '#333' : '#e77732', color: '#fff', border: 'none', borderRadius: '8px', fontWeight: 'bold', cursor: 'pointer' }}
             >

@@ -34,7 +34,7 @@ export class WasmEngine {
     if (!this.instance || !this.memory) return;
 
     const mem = new Uint8Array(this.memory.buffer);
-    
+
     // نكتبو المفاتيح فالذاكرة (فـ الأول ديال الـ Memory)
     mem.set(keysBuffer, 0);
 

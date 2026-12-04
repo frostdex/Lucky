@@ -12,7 +12,7 @@ export default function BitcoinPuzzlePage() {
   const [chain, setChain] = useState<MultiChainName>('btc');
   const [numThreads, setNumThreads] = useState<number>(4);
   const [autoBlock, setAutoBlock] = useState<boolean>(true);
-  
+
   const [status, setStatus] = useState('Ready');
   const [keysPerSec, setKeysPerSec] = useState(0);
   const [currentKey, setCurrentKey] = useState('');
@@ -94,7 +94,7 @@ export default function BitcoinPuzzlePage() {
 
   async function handleSearch(event: FormEvent<HTMLFormElement>, resume?: any) {
     if (event && event.preventDefault) event.preventDefault();
-    
+
     if (searching) {
       workersRef.current.forEach(w => {
         w.postMessage({ type: 'stop' });
@@ -122,7 +122,7 @@ export default function BitcoinPuzzlePage() {
     try {
       const dbRes = await fetch('/api/get-all-addresses');
       const dbData = await dbRes.json();
-      
+
       if (!dbData.addresses || dbData.addresses.length === 0) {
         throw new Error('Database is empty. Run /api/seed first.');
       }
@@ -136,7 +136,7 @@ export default function BitcoinPuzzlePage() {
 
       const workerCount = Number(totalKeys < BigInt(numThreads) ? totalKeys : BigInt(numThreads));
       const chunkSize = totalKeys / BigInt(workerCount);
-      
+
       let totalSpeed = 0;
       let finishedWorkers = 0;
       const speedMap = new Map<Worker, number>();
@@ -387,7 +387,7 @@ export default function BitcoinPuzzlePage() {
       {match && (
         <div style={{ marginTop: '20px', padding: '16px', background: 'hsl(var(--background))', border: '2px solid #e77732', borderRadius: '10px' }}>
           <div style={{ color: '#ffbd72', fontWeight: 700, marginBottom: '8px' }}><Sparkles size={14} style={{ display: 'inline', marginRight: 4 }} /> MATCH FOUND!</div>
-          
+
           <div style={{ fontSize: '12px', marginBottom: '6px' }}>
             <span style={{ color: 'hsl(var(--muted-foreground))' }}>Address:</span>
             <code style={{ display: 'block', color: 'hsl(var(--foreground))', wordBreak: 'break-all' }}>{match.address}</code>
