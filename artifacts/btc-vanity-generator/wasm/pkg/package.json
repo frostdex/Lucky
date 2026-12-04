@@ -1,0 +1,15 @@
+{
+  "name": "keyhunter-wasm",
+  "type": "module",
+  "version": "0.1.0",
+  "files": [
+    "keyhunter_wasm_bg.wasm",
+    "keyhunter_wasm.js",
+    "keyhunter_wasm.d.ts"
+  ],
+  "main": "keyhunter_wasm.js",
+  "types": "keyhunter_wasm.d.ts",
+  "sideEffects": [
+    "./snippets/*"
+  ]
+}
