@@ -5,6 +5,7 @@ dist
 tmp
 out-tsc
 *.tsbuildinfo
+artifacts/btc-vanity-generator/wasm/target/
 .expo
 .expo-shared
 .next
