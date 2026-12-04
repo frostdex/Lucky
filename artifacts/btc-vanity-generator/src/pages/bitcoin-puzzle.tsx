@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Zap, Sparkles } from 'lucide-react';
 import { MULTI_CHAIN_OPTIONS, type MultiChainName } from '@/lib/multichain';
 import { getSearchProgress, saveSearchProgress } from '@/lib/persistence';
+import { addressesTo20ByteTargets } from '@/lib/addressTargets';
 import './bitcoin-range-lookup.css';
 
 export default function BitcoinPuzzlePage() {
@@ -126,7 +127,19 @@ export default function BitcoinPuzzlePage() {
       if (!dbData.addresses || dbData.addresses.length === 0) {
         throw new Error('Database is empty. Run /api/seed first.');
       }
-      setNotice(`Fetched ${dbData.addresses.length} addresses. Initializing workers...`);
+
+      const isEvm = Boolean(scanChain && scanChain !== 'btc' && scanChain !== 'bitcoin');
+      const targets20 = addressesTo20ByteTargets(dbData.addresses, isEvm);
+
+      if (targets20.length < 20) {
+        throw new Error(
+          isEvm
+            ? 'No valid EVM (0x...) addresses found in database for this network.'
+            : 'No valid Base58 Bitcoin addresses found in database for this network.'
+        );
+      }
+
+      setNotice(`Fetched ${dbData.addresses.length} addresses (${targets20.length / 20} matching). Initializing workers...`);
 
       const startBig = BigInt(`0x${scanStart.trim().replace(/^0x/i, '')}`);
       const endBig = BigInt(`0x${scanEnd.trim().replace(/^0x/i, '')}`);
@@ -221,7 +234,7 @@ export default function BitcoinPuzzlePage() {
           chain: scanChain,
           autoBlock: scanAutoBlock,
           workerIndex: i,
-          addresses: dbData.addresses
+          targets20,
         });
       }
     } catch (err: any) {
@@ -395,13 +408,13 @@ export default function BitcoinPuzzlePage() {
 
           <div style={{ fontSize: '12px', marginTop: '8px' }}>
             <span style={{ color: 'hsl(var(--muted-foreground))' }}>Private Key (Hex):</span>
-            <code style={{ display: 'block', wordBreak: 'break-all', color: 'hsl(var(--foreground))', marginTop: '2px' }}>{match.privateKeyHex}</code>
+            <code style={{ display: 'block', color: 'hsl(var(--foreground))', wordBreak: 'break-all', marginTop: '2px' }}>{match.privateKeyHex}</code>
           </div>
 
           {match.privateKeyWif && (
             <div style={{ fontSize: '12px', marginTop: '8px' }}>
               <span style={{ color: 'hsl(var(--muted-foreground))' }}>Private Key (WIF):</span>
-              <code style={{ display: 'block', wordBreak: 'break-all', color: 'hsl(var(--foreground))', marginTop: '2px' }}>{match.privateKeyWif}</code>
+              <code style={{ display: 'block', color: 'hsl(var(--foreground))', wordBreak: 'break-all', marginTop: '2px' }}>{match.privateKeyWif}</code>
             </div>
           )}
         </div>
