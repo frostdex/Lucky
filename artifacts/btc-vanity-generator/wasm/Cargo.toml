@@ -1,0 +1,19 @@
+[package]
+name = "keyhunter-wasm"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+wasm-bindgen = "0.2"
+k256 = { version = "0.13", features = ["arithmetic", "expose-field"] }
+sha2 = "0.10"
+ripemd = "0.1"
+sha3 = "0.10"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
