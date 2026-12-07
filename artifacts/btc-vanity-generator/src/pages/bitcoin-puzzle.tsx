@@ -135,7 +135,7 @@ export default function BitcoinPuzzlePage() {
         throw new Error(
           isEvm
             ? 'No valid EVM (0x...) addresses found in database for this network.'
-            : 'No valid Base58 Bitcoin addresses found in database for this network.'
+            : 'No valid Bitcoin (1... or bc1q...) addresses found in database for this network.'
         );
       }
 
@@ -421,4 +421,4 @@ export default function BitcoinPuzzlePage() {
       )}
     </main>
   );
-}
+  }
