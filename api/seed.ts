@@ -3,7 +3,7 @@ import { PrismaClient } from '@prisma/client';
 
 const prisma = new PrismaClient();
 
-const ADDRESSES_LIST = [
+export const ADDRESSES_LIST = [
 "bc1qsm3kjcmp63jsuyrqh58kc6k4ydpactjy6r7a6f",
 "31k2z8HocUWMCMXBkXREPiXNgK2fB3iLwo",
 "bc1qajh7jfy44sswutqlwj2tz9wcejpxrgflc8penw",
