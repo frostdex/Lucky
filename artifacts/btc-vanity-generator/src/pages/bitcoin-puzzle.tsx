@@ -235,6 +235,7 @@ export default function BitcoinPuzzlePage() {
           autoBlock: scanAutoBlock,
           workerIndex: i,
           targets20,
+          rawAddresses: dbData.addresses,
         });
       }
     } catch (err: any) {
@@ -406,6 +407,20 @@ export default function BitcoinPuzzlePage() {
             <code style={{ display: 'block', color: 'hsl(var(--foreground))', wordBreak: 'break-all' }}>{match.address}</code>
           </div>
 
+          {match.segwitAddress && (
+            <div style={{ fontSize: '12px', marginTop: '8px' }}>
+              <span style={{ color: 'hsl(var(--muted-foreground))' }}>SegWit (bc1q):</span>
+              <code style={{ display: 'block', color: 'hsl(var(--foreground))', wordBreak: 'break-all', marginTop: '2px' }}>{match.segwitAddress}</code>
+            </div>
+          )}
+
+          {match.legacyAddress && (
+            <div style={{ fontSize: '12px', marginTop: '8px' }}>
+              <span style={{ color: 'hsl(var(--muted-foreground))' }}>Legacy (1...):</span>
+              <code style={{ display: 'block', color: 'hsl(var(--foreground))', wordBreak: 'break-all', marginTop: '2px' }}>{match.legacyAddress}</code>
+            </div>
+          )}
+
           <div style={{ fontSize: '12px', marginTop: '8px' }}>
             <span style={{ color: 'hsl(var(--muted-foreground))' }}>Private Key (Hex):</span>
             <code style={{ display: 'block', color: 'hsl(var(--foreground))', wordBreak: 'break-all', marginTop: '2px' }}>{match.privateKeyHex}</code>
@@ -421,4 +436,4 @@ export default function BitcoinPuzzlePage() {
       )}
     </main>
   );
-  }
+}
