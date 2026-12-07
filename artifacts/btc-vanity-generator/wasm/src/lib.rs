@@ -1,17 +1,18 @@
-use wasm_bindgen::prelude::*;
-use sha2::{Sha256, Digest};
-use ripemd::Ripemd160;
-use sha3::Keccak256;
 use k256::{
-    elliptic_curve::{
-        sec1::ToEncodedPoint,
-        ops::Reduce,
-    },
+    elliptic_curve::{ops::Reduce, sec1::ToEncodedPoint},
     ProjectivePoint, Scalar, U256,
 };
+use ripemd::Ripemd160;
+use rustc_hash::FxHashSet;
+use sha2::{Digest, Sha256};
+use sha3::Keccak256;
+use wasm_bindgen::prelude::*;
 
 fn parse_u256_be_hex(hex_str: &str) -> [u8; 32] {
-    let clean = hex_str.trim().trim_start_matches("0x").trim_start_matches("0X");
+    let clean = hex_str
+        .trim()
+        .trim_start_matches("0x")
+        .trim_start_matches("0X");
     let mut out = [0u8; 32];
     if clean.is_empty() {
         out[31] = 1;
@@ -39,6 +40,7 @@ fn parse_u256_be_hex(hex_str: &str) -> [u8; 32] {
     out
 }
 
+#[inline(always)]
 fn hex_nibble(b: u8) -> u8 {
     match b {
         b'0'..=b'9' => b - b'0',
@@ -48,6 +50,7 @@ fn hex_nibble(b: u8) -> u8 {
     }
 }
 
+#[inline(always)]
 fn add_u32_to_be32(bytes: &mut [u8; 32], add_val: u32) {
     let mut carry: u64 = add_val as u64;
     for i in (0..32).rev() {
@@ -67,6 +70,19 @@ pub fn scan_batch(
     is_evm: bool,
     targets_20bytes: &[u8],
 ) -> Vec<u8> {
+    let target_count = targets_20bytes.len() / 20;
+    if target_count == 0 || count == 0 {
+        return vec![0u8];
+    }
+
+    let mut target_set: FxHashSet<[u8; 20]> =
+        FxHashSet::with_capacity_and_hasher(target_count, Default::default());
+    for t in 0..target_count {
+        let mut item = [0u8; 20];
+        item.copy_from_slice(&targets_20bytes[t * 20..(t + 1) * 20]);
+        target_set.insert(item);
+    }
+
     let mut key_bytes = parse_u256_be_hex(start_hex);
     let g = ProjectivePoint::GENERATOR;
 
@@ -74,7 +90,9 @@ pub fn scan_batch(
     let scalar = Scalar::reduce(key_u256);
     let mut point = g * scalar;
 
-    let target_count = targets_20bytes.len() / 20;
+    let mut keccak_hasher = Keccak256::new();
+    let mut sha_hasher = Sha256::new();
+    let mut rip_hasher = Ripemd160::new();
 
     for _step in 0..count {
         let mut digest20 = [0u8; 20];
@@ -82,26 +100,28 @@ pub fn scan_batch(
         if is_evm {
             let encoded = point.to_encoded_point(false);
             let pub_bytes = encoded.as_bytes();
-            let mut hasher = Keccak256::new();
-            hasher.update(&pub_bytes[1..]);
-            let hash = hasher.finalize();
+            Digest::reset(&mut keccak_hasher);
+            Digest::update(&mut keccak_hasher, &pub_bytes[1..]);
+            let hash = keccak_hasher.finalize_reset();
             digest20.copy_from_slice(&hash[12..32]);
         } else {
             let encoded = point.to_encoded_point(true);
             let pub_bytes = encoded.as_bytes();
-            let sha = Sha256::digest(pub_bytes);
-            let rip = Ripemd160::digest(&sha);
+            Digest::reset(&mut sha_hasher);
+            Digest::update(&mut sha_hasher, pub_bytes);
+            let sha = sha_hasher.finalize_reset();
+
+            Digest::reset(&mut rip_hasher);
+            Digest::update(&mut rip_hasher, &sha);
+            let rip = rip_hasher.finalize_reset();
             digest20.copy_from_slice(&rip[..20]);
         }
 
-        for t in 0..target_count {
-            let slice = &targets_20bytes[t * 20..(t + 1) * 20];
-            if slice == &digest20 {
-                let mut out = Vec::with_capacity(33);
-                out.push(1u8);
-                out.extend_from_slice(&key_bytes);
-                return out;
-            }
+        if target_set.contains(&digest20) {
+            let mut out = Vec::with_capacity(33);
+            out.push(1u8);
+            out.extend_from_slice(&key_bytes);
+            return out;
         }
 
         point += g;
@@ -109,4 +129,4 @@ pub fn scan_batch(
     }
 
     vec![0u8]
-}
+    }
