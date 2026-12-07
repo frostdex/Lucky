@@ -75,13 +75,18 @@ pub fn scan_batch(
         return vec![0u8];
     }
 
-    let mut target_set: FxHashSet<[u8; 20]> =
-        FxHashSet::with_capacity_and_hasher(target_count, Default::default());
-    for t in 0..target_count {
-        let mut item = [0u8; 20];
-        item.copy_from_slice(&targets_20bytes[t * 20..(t + 1) * 20]);
-        target_set.insert(item);
-    }
+    let use_hash_set = target_count > 64;
+    let target_set: Option<FxHashSet<[u8; 20]>> = if use_hash_set {
+        let mut set = FxHashSet::with_capacity_and_hasher(target_count, Default::default());
+        for t in 0..target_count {
+            let mut item = [0u8; 20];
+            item.copy_from_slice(&targets_20bytes[t * 20..(t + 1) * 20]);
+            set.insert(item);
+        }
+        Some(set)
+    } else {
+        None
+    };
 
     let mut key_bytes = parse_u256_be_hex(start_hex);
     let g = ProjectivePoint::GENERATOR;
@@ -117,7 +122,20 @@ pub fn scan_batch(
             digest20.copy_from_slice(&rip[..20]);
         }
 
-        if target_set.contains(&digest20) {
+        let matched = if let Some(ref set) = target_set {
+            set.contains(&digest20)
+        } else {
+            let mut found_here = false;
+            for t in 0..target_count {
+                if &targets_20bytes[t * 20..(t + 1) * 20] == &digest20 {
+                    found_here = true;
+                    break;
+                }
+            }
+            found_here
+        };
+
+        if matched {
             let mut out = Vec::with_capacity(33);
             out.push(1u8);
             out.extend_from_slice(&key_bytes);
