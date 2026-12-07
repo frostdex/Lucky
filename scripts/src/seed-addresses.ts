@@ -1,9 +1,8 @@
 import { readFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
 import { PrismaClient } from '@prisma/client';
 
-const seedFile = await readFile(resolve(process.cwd(), 'api/seed.ts'), 'utf8');
-const start = seedFile.indexOf('const ADDRESSES_LIST = [');
+const seedFile = await readFile(new URL('../../api/seed.ts', import.meta.url), 'utf8');
+const start = seedFile.indexOf('ADDRESSES_LIST = [');
 const end = seedFile.indexOf('];', start);
 
 if (start === -1 || end === -1) {
