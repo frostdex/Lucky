@@ -3,17 +3,25 @@
 import { sha256 } from '@noble/hashes/sha2.js';
 import { ripemd160 } from '@noble/hashes/legacy.js';
 import { keccak_256 } from '@noble/hashes/sha3.js';
-import init, { scan_batch } from '../../wasm/pkg/keyhunter_wasm.js';
+import { hash160ToBech32Address } from './addressTargets';
 
 const BASE58_ALPHABET = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
 
-let wasmInitialized = false;
+let wasmModule: { init: () => Promise<unknown>; scan_batch: any } | null = null;
+let wasmUnavailable = false;
 let stopped = false;
 
 async function ensureWasm() {
-  if (!wasmInitialized) {
-    await init();
-    wasmInitialized = true;
+  if (wasmModule || wasmUnavailable) return wasmModule;
+  try {
+    // @ts-ignore - قد لا يكون pkg موجوداً أثناء بعض خطوات البناء
+    const mod = await import('../../wasm/pkg/keyhunter_wasm.js');
+    await mod.default();
+    wasmModule = { init: mod.default, scan_batch: mod.scan_batch };
+    return wasmModule;
+  } catch {
+    wasmUnavailable = true;
+    return null;
   }
 }
 
@@ -58,6 +66,14 @@ function hash160ToLegacyAddress(h160: Uint8Array): string {
   return base58Encode(addr);
 }
 
+function bytes20Equal(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length < 20 || b.length < 20) return false;
+  for (let i = 0; i < 20; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
 self.onmessage = async (event) => {
   const msg = event.data;
   if (msg.type === 'stop') {
@@ -69,7 +85,7 @@ self.onmessage = async (event) => {
   stopped = false;
 
   try {
-    await ensureWasm();
+    const wasm = await ensureWasm();
 
     const { startHex, endHex, chain = 'btc', autoBlock = false, workerIndex = 0, targets20 } = msg;
     const isEvm = Boolean(chain && chain !== 'btc' && chain !== 'bitcoin');
@@ -93,6 +109,9 @@ self.onmessage = async (event) => {
     let attempts = 0;
     const startedAt = Date.now();
 
+    const { secp256k1 } = await import('@noble/curves/secp256k1.js');
+    const PointClass = (secp256k1 as any).Point || (secp256k1 as any).ProjectivePoint;
+
     while (true) {
       let cursor = currentStart;
 
@@ -105,25 +124,64 @@ self.onmessage = async (event) => {
         const remaining = currentEnd - cursor + 1n;
         const stepCount = remaining < BigInt(BATCH_SIZE) ? Number(remaining) : BATCH_SIZE;
 
-        const res: Uint8Array = scan_batch(
-          cursor.toString(16),
-          stepCount,
-          isEvm,
-          targetBytes
-        );
+        let matchedBytes: Uint8Array | null = null;
 
-        if (res[0] === 1) {
-          const matchedBytes = res.slice(1, 33);
+        if (wasm?.scan_batch) {
+          const res: Uint8Array = wasm.scan_batch(
+            cursor.toString(16),
+            stepCount,
+            isEvm,
+            targetBytes
+          );
+          if (res && res[0] === 1) {
+            matchedBytes = res.slice(1, 33);
+          }
+        } else {
+          // Fallback بـ @noble إلا ما كانش Wasm موجود
+          let k = cursor;
+          for (let s = 0; s < stepCount; s++) {
+            let digest20: Uint8Array;
+            if (isEvm) {
+              const pubUncompressed = PointClass.BASE.multiply(k).toBytes(false);
+              const hash = keccak_256(pubUncompressed.subarray(1));
+              digest20 = hash.subarray(12, 32);
+            } else {
+              const pubCompressed = PointClass.BASE.multiply(k).toBytes(true);
+              digest20 = ripemd160(sha256(pubCompressed));
+            }
+
+            let hit = false;
+            for (let t = 0; t + 20 <= targetBytes.length; t += 20) {
+              if (bytes20Equal(digest20, targetBytes.subarray(t, t + 20))) {
+                hit = true;
+                break;
+              }
+            }
+
+            if (hit) {
+              const hex32 = k.toString(16).padStart(64, '0');
+              const b = new Uint8Array(32);
+              for (let idx = 0; idx < 32; idx++) {
+                b[idx] = parseInt(hex32.slice(idx * 2, idx * 2 + 2), 16);
+              }
+              matchedBytes = b;
+              break;
+            }
+            k += 1n;
+          }
+        }
+
+        if (matchedBytes) {
           const privateKeyHex = Array.from(matchedBytes)
             .map((b) => b.toString(16).padStart(2, '0'))
             .join('');
           const matchedKeyBig = BigInt(`0x${privateKeyHex}`);
 
-          const { secp256k1 } = await import('@noble/curves/secp256k1.js');
-          const PointClass = (secp256k1 as any).Point || (secp256k1 as any).ProjectivePoint;
-
           let address = '';
+          let legacyAddress = '';
+          let segwitAddress = '';
           let privateKeyWif = '';
+
           if (isEvm) {
             const pubUncompressed = PointClass.BASE.multiply(matchedKeyBig).toBytes(false);
             const hash = keccak_256(pubUncompressed.subarray(1));
@@ -134,7 +192,21 @@ self.onmessage = async (event) => {
           } else {
             const pubCompressed = PointClass.BASE.multiply(matchedKeyBig).toBytes(true);
             const h160 = ripemd160(sha256(pubCompressed));
-            address = hash160ToLegacyAddress(h160);
+            legacyAddress = hash160ToLegacyAddress(h160);
+            segwitAddress = hash160ToBech32Address(h160, 'bc') || '';
+
+            // كنحددو واش التطابق كان على bc1q ولا 1...
+            let matchedSegwit = false;
+            for (let t = 0; t + 20 <= targetBytes.length; t += 20) {
+              if (bytes20Equal(h160, targetBytes.subarray(t, t + 20))) {
+                const candidateBech32 = hash160ToBech32Address(h160, 'bc');
+                if (candidateBech32 && msg.rawAddresses?.some((a: string) => a.trim().toLowerCase() === candidateBech32.toLowerCase())) {
+                  matchedSegwit = true;
+                }
+              }
+            }
+
+            address = matchedSegwit && segwitAddress ? segwitAddress : legacyAddress;
             privateKeyWif = privateKeyToWif(matchedBytes);
           }
 
@@ -142,6 +214,8 @@ self.onmessage = async (event) => {
             type: 'found',
             result: {
               address,
+              legacyAddress,
+              segwitAddress,
               privateKeyHex,
               privateKeyWif,
               matchedKeyHex: matchedKeyBig.toString(16),
