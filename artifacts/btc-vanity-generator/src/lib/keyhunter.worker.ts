@@ -240,6 +240,7 @@ self.onmessage = async (event) => {
             speed: Math.floor((attempts / elapsedMs) * 1000),
             currentKeyHex: cursor.toString(16),
             blockEnd: currentEnd.toString(16),
+            engine: wasm?.scan_batch ? 'wasm' : 'js',
             workerIndex,
           });
           await new Promise((r) => setTimeout(r, 0));
