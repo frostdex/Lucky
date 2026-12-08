@@ -16,6 +16,7 @@ export default function BitcoinPuzzlePage() {
 
   const [status, setStatus] = useState('Ready');
   const [keysPerSec, setKeysPerSec] = useState(0);
+  const [activeEngine, setActiveEngine] = useState<'wasm' | 'js' | ''>('');
   const [currentKey, setCurrentKey] = useState('');
   const [currentBlock, setCurrentBlock] = useState('');
   const [match, setMatch] = useState<any>(null);
@@ -24,6 +25,7 @@ export default function BitcoinPuzzlePage() {
   const [savedSession, setSavedSession] = useState<any>(null);
   const cursorsRef = useRef<string[]>([]);
   const chunkEndsRef = useRef<string[]>([]);
+  const lastSavedAtRef = useRef<number>(0);
 
   const workersRef = useRef<Worker[]>([]);
 
@@ -112,6 +114,7 @@ export default function BitcoinPuzzlePage() {
     setStatus('Running');
     setMatch(null);
     setKeysPerSec(0);
+    setActiveEngine('');
     const scanStart = resume?.startHex || startHex;
     const scanEnd = resume?.endHex || endHex;
     const scanChain = resume?.chain || chain;
@@ -139,13 +142,13 @@ export default function BitcoinPuzzlePage() {
         );
       }
 
-      setNotice(`Fetched ${dbData.addresses.length} addresses (${targets20.length / 20} matching). Initializing workers...`);
+      setNotice('Scanning Database...');
 
       const startBig = BigInt(`0x${scanStart.trim().replace(/^0x/i, '')}`);
       const endBig = BigInt(`0x${scanEnd.trim().replace(/^0x/i, '')}`);
       const totalKeys = endBig - startBig + 1n;
 
-      if (totalKeys <= 0n) throw new Error("End must be >= Start");
+      if (totalKeys <= 0n) throw new Error('End must be >= Start');
 
       const workerCount = Number(totalKeys < BigInt(numThreads) ? totalKeys : BigInt(numThreads));
       const chunkSize = totalKeys / BigInt(workerCount);
@@ -162,7 +165,17 @@ export default function BitcoinPuzzlePage() {
           });
       cursorsRef.current = chunks.map(chunk => chunk.start.toString(16));
       chunkEndsRef.current = chunks.map(chunk => chunk.end.toString(16));
-      const sessionBase = { startHex: scanStart, endHex: scanEnd, chain: scanChain, autoBlock: scanAutoBlock, chunkEnds: chunkEndsRef.current, cursors: cursorsRef.current, timestamp: Date.now(), completed: false };
+      const sessionBase = {
+        startHex: scanStart,
+        endHex: scanEnd,
+        chain: scanChain,
+        autoBlock: scanAutoBlock,
+        chunkEnds: chunkEndsRef.current,
+        cursors: cursorsRef.current,
+        timestamp: Date.now(),
+        completed: false,
+      };
+      lastSavedAtRef.current = Date.now();
       void saveSearchProgress('bitcoin_puzzle_state', sessionBase);
 
       for (let i = 0; i < chunks.length; i++) {
@@ -188,17 +201,34 @@ export default function BitcoinPuzzlePage() {
             speedMap.set(worker, message.speed);
             totalSpeed = Array.from(speedMap.values()).reduce((a, b) => a + b, 0);
             setKeysPerSec(totalSpeed);
+            if (message.engine) setActiveEngine(message.engine);
             setCurrentKey(message.currentKeyHex);
-            setNotice('Scanning Database...');
+
             const workerIndex = message.workerIndex ?? i;
             cursorsRef.current[workerIndex] = message.currentKeyHex;
             if (message.blockEnd) chunkEndsRef.current[workerIndex] = message.blockEnd;
-            void saveSearchProgress('bitcoin_puzzle_state', { ...sessionBase, cursors: [...cursorsRef.current], chunkEnds: [...chunkEndsRef.current], timestamp: Date.now() });
+
+            const now = Date.now();
+            if (now - lastSavedAtRef.current >= 3000) {
+              lastSavedAtRef.current = now;
+              void saveSearchProgress('bitcoin_puzzle_state', {
+                ...sessionBase,
+                cursors: [...cursorsRef.current],
+                chunkEnds: [...chunkEndsRef.current],
+                timestamp: now,
+              });
+            }
           } else if (message.type === 'block_done') {
             const workerIndex = message.workerIndex ?? i;
             cursorsRef.current[workerIndex] = (BigInt('0x' + message.blockEnd) + 1n).toString(16);
             chunkEndsRef.current[workerIndex] = message.blockEnd;
-            void saveSearchProgress('bitcoin_puzzle_state', { ...sessionBase, cursors: [...cursorsRef.current], chunkEnds: [...chunkEndsRef.current], timestamp: Date.now() });
+            lastSavedAtRef.current = Date.now();
+            void saveSearchProgress('bitcoin_puzzle_state', {
+              ...sessionBase,
+              cursors: [...cursorsRef.current],
+              chunkEnds: [...chunkEndsRef.current],
+              timestamp: lastSavedAtRef.current,
+            });
             setCurrentBlock(`Block: ${message.blockStart} → ${message.blockEnd}`);
           } else if (message.type === 'found') {
             setMatch(message.result);
@@ -377,7 +407,9 @@ export default function BitcoinPuzzlePage() {
       </section>
 
       <section className="puzzle-live-telemetry" style={{ marginTop: '20px', padding: '16px', background: 'hsl(var(--background))', border: '1px solid hsl(var(--border))', borderRadius: '8px', fontFamily: 'monospace' }}>
-        <div style={{ fontSize: '11px', color: 'hsl(var(--muted-foreground))', marginBottom: '6px' }}>LIVE TELEMETRY: {status.toUpperCase()}</div>
+        <div style={{ fontSize: '11px', color: 'hsl(var(--muted-foreground))', marginBottom: '6px' }}>
+          LIVE TELEMETRY: {status.toUpperCase()} {activeEngine ? `| ENGINE: ${activeEngine.toUpperCase()}` : ''}
+        </div>
         {searching ? (
           <div style={{ fontSize: '13px', color: '#ffbd72' }}>
             Scanning Database...<br />
