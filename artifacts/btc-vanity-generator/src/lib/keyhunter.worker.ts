@@ -14,7 +14,7 @@ let stopped = false;
 async function ensureWasm() {
   if (wasmModule || wasmUnavailable) return wasmModule;
   try {
-    // @ts-ignore - pkg might not exist during certain build steps
+    // @ts-ignore - قد لا يكون pkg موجوداً أثناء بعض خطوات البناء
     const mod = await import('../../wasm/pkg/keyhunter_wasm.js');
     await mod.default();
     wasmModule = { init: mod.default, scan_batch: mod.scan_batch };
@@ -105,12 +105,9 @@ self.onmessage = async (event) => {
     }
 
     const blockSize = currentEnd - currentStart + 1n;
-    const BATCH_SIZE = wasm?.scan_batch ? 50000 : 15000;
-    const PROGRESS_INTERVAL_MS = 150;
-
+    const BATCH_SIZE = 50000;
     let attempts = 0;
-    const startedAt = performance.now();
-    let lastProgressAt = startedAt;
+    const startedAt = Date.now();
 
     const { secp256k1 } = await import('@noble/curves/secp256k1.js');
     const PointClass = (secp256k1 as any).Point || (secp256k1 as any).ProjectivePoint;
@@ -140,6 +137,7 @@ self.onmessage = async (event) => {
             matchedBytes = res.slice(1, 33);
           }
         } else {
+          // Fallback بـ @noble إلا ما كانش Wasm موجود
           let k = cursor;
           for (let s = 0; s < stepCount; s++) {
             let digest20: Uint8Array;
@@ -197,14 +195,12 @@ self.onmessage = async (event) => {
             legacyAddress = hash160ToLegacyAddress(h160);
             segwitAddress = hash160ToBech32Address(h160, 'bc') || '';
 
+            // كنحددو واش التطابق كان على bc1q ولا 1...
             let matchedSegwit = false;
             for (let t = 0; t + 20 <= targetBytes.length; t += 20) {
               if (bytes20Equal(h160, targetBytes.subarray(t, t + 20))) {
                 const candidateBech32 = hash160ToBech32Address(h160, 'bc');
-                if (
-                  candidateBech32 &&
-                  msg.rawAddresses?.some((a: string) => a.trim().toLowerCase() === candidateBech32.toLowerCase())
-                ) {
+                if (candidateBech32 && msg.rawAddresses?.some((a: string) => a.trim().toLowerCase() === candidateBech32.toLowerCase())) {
                   matchedSegwit = true;
                 }
               }
@@ -231,20 +227,16 @@ self.onmessage = async (event) => {
         attempts += stepCount;
         cursor += BigInt(stepCount);
 
-        const now = performance.now();
-        if (now - lastProgressAt >= PROGRESS_INTERVAL_MS || cursor > currentEnd) {
-          lastProgressAt = now;
-          const elapsedMs = Math.max(1, now - startedAt);
-          self.postMessage({
-            type: 'progress',
-            speed: Math.floor((attempts / elapsedMs) * 1000),
-            currentKeyHex: cursor.toString(16),
-            blockEnd: currentEnd.toString(16),
-            engine: wasm?.scan_batch ? 'wasm' : 'js',
-            workerIndex,
-          });
-          await new Promise((r) => setTimeout(r, 0));
-        }
+        const elapsedMs = Math.max(1, Date.now() - startedAt);
+        self.postMessage({
+          type: 'progress',
+          speed: Math.floor((attempts / elapsedMs) * 1000),
+          currentKeyHex: cursor.toString(16),
+          blockEnd: currentEnd.toString(16),
+          workerIndex,
+        });
+
+        await new Promise((r) => setTimeout(r, 0));
       }
 
       self.postMessage({
@@ -257,6 +249,7 @@ self.onmessage = async (event) => {
       if (autoBlock) {
         currentStart = currentEnd + 1n;
         currentEnd = currentStart + blockSize - 1n;
+        await new Promise((r) => setTimeout(r, 10));
       } else {
         self.postMessage({ type: 'exhausted' });
         return;
