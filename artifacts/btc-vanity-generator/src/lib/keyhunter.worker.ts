@@ -14,7 +14,7 @@ let stopped = false;
 async function ensureWasm() {
   if (wasmModule || wasmUnavailable) return wasmModule;
   try {
-    // @ts-ignore - قد لا يكون pkg موجوداً أثناء بعض خطوات البناء
+    // @ts-ignore - pkg might not exist during certain build steps
     const mod = await import('../../wasm/pkg/keyhunter_wasm.js');
     await mod.default();
     wasmModule = { init: mod.default, scan_batch: mod.scan_batch };
