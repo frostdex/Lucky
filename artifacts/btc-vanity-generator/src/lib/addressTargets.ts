@@ -161,7 +161,7 @@ export function addressesTo20ByteTargets(addresses: string[], isEvm: boolean): U
           valid.push(decoded.slice(1, 21));
         }
       } catch {
-        // Ignore invalid addresses
+        // تجاهل العناوين غير الصالحة
       }
     }
   }
@@ -169,4 +169,4 @@ export function addressesTo20ByteTargets(addresses: string[], isEvm: boolean): U
   const flat = new Uint8Array(valid.length * 20);
   valid.forEach((item, idx) => flat.set(item, idx * 20));
   return flat;
-                                        }
+}
