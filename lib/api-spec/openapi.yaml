@@ -10,6 +10,8 @@ servers:
 tags:
   - name: health
     description: Health operations
+  - name: balances
+    description: Public blockchain balance lookups
 paths:
   /healthz:
     get:
@@ -24,6 +26,37 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+  /balances:
+    post:
+      operationId: getPublicBalances
+      tags: [balances]
+      summary: Get public address balances
+      description: Returns balances for public Bitcoin or EVM addresses.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BalanceRequest"
+      responses:
+        "200":
+          description: Address balances
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BalanceResponse"
+        "400":
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "502":
+          description: Upstream balance provider failed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
 components:
   schemas:
     HealthStatus:
@@ -33,3 +66,53 @@ components:
           type: string
       required:
         - status
+    BalanceRequest:
+      type: object
+      properties:
+        chain:
+          type: string
+          enum: [btc, eth, bnb, polygon]
+        addresses:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            type: string
+      required:
+        - chain
+        - addresses
+    BalanceResponse:
+      type: object
+      properties:
+        chain:
+          type: string
+          enum: [btc, eth, bnb, polygon]
+        balances:
+          type: array
+          items:
+            $ref: "#/components/schemas/AddressBalance"
+      required:
+        - chain
+        - balances
+    AddressBalance:
+      type: object
+      properties:
+        address:
+          type: string
+        balance:
+          type: string
+          description: Decimal integer amount in the chain's smallest unit.
+        unit:
+          type: string
+          enum: [sats, wei]
+      required:
+        - address
+        - balance
+        - unit
+    ApiError:
+      type: object
+      properties:
+        error:
+          type: string
+      required:
+        - error

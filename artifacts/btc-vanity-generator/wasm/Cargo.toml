@@ -1,3 +1,5 @@
+[workspace]
+
 [package]
 name = "keyhunter-wasm"
 version = "0.1.0"
