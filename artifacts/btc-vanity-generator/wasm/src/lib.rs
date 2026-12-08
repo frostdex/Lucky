@@ -147,4 +147,4 @@ pub fn scan_batch(
     }
 
     vec![0u8]
-    }
+}
