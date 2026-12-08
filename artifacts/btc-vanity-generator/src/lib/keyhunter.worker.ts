@@ -105,7 +105,7 @@ self.onmessage = async (event) => {
     }
 
     const blockSize = currentEnd - currentStart + 1n;
-    const BATCH_SIZE = 5000000;
+    const BATCH_SIZE = 50000;
     let attempts = 0;
     const startedAt = Date.now();
 
