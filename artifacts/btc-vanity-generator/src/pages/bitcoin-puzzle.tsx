@@ -15,7 +15,6 @@ export default function BitcoinPuzzlePage() {
   const [autoBlock, setAutoBlock] = useState<boolean>(true);
 
   const [status, setStatus] = useState('Ready');
-  const [engine, setEngine] = useState<'wasm' | 'js' | ''>('');
   const [keysPerSec, setKeysPerSec] = useState(0);
   const [currentKey, setCurrentKey] = useState('');
   const [currentBlock, setCurrentBlock] = useState('');
@@ -190,9 +189,6 @@ export default function BitcoinPuzzlePage() {
             totalSpeed = Array.from(speedMap.values()).reduce((a, b) => a + b, 0);
             setKeysPerSec(totalSpeed);
             setCurrentKey(message.currentKeyHex);
-            if (message.engine === 'wasm' || message.engine === 'js') {
-              setEngine(message.engine);
-            }
             setNotice('Scanning Database...');
             const workerIndex = message.workerIndex ?? i;
             cursorsRef.current[workerIndex] = message.currentKeyHex;
@@ -381,9 +377,7 @@ export default function BitcoinPuzzlePage() {
       </section>
 
       <section className="puzzle-live-telemetry" style={{ marginTop: '20px', padding: '16px', background: 'hsl(var(--background))', border: '1px solid hsl(var(--border))', borderRadius: '8px', fontFamily: 'monospace' }}>
-        <div style={{ fontSize: '11px', color: 'hsl(var(--muted-foreground))', marginBottom: '6px' }}>
-          LIVE TELEMETRY: {status.toUpperCase()} {engine ? `· ENGINE: ${engine.toUpperCase()}` : ''}
-        </div>
+        <div style={{ fontSize: '11px', color: 'hsl(var(--muted-foreground))', marginBottom: '6px' }}>LIVE TELEMETRY: {status.toUpperCase()}</div>
         {searching ? (
           <div style={{ fontSize: '13px', color: '#ffbd72' }}>
             Scanning Database...<br />
