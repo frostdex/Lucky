@@ -105,8 +105,8 @@ self.onmessage = async (event) => {
     }
 
     const blockSize = currentEnd - currentStart + 1n;
-    const BATCH_SIZE = wasm?.scan_batch ? 500000 : 25000;
-    const PROGRESS_INTERVAL_MS = 300;
+    const BATCH_SIZE = wasm?.scan_batch ? 50000 : 15000;
+    const PROGRESS_INTERVAL_MS = 150;
 
     let attempts = 0;
     const startedAt = performance.now();
