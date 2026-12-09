@@ -1,8 +1,5 @@
 use k256::{
-    elliptic_curve::{
-        ops::Reduce,
-        sec1::ToEncodedPoint,
-    },
+    elliptic_curve::ops::Reduce,
     AffinePoint, FieldElement, ProjectivePoint, Scalar, U256,
 };
 use ripemd::Ripemd160;
@@ -68,84 +65,79 @@ fn add_u32_to_be32(bytes: &mut [u8; 32], add_val: u32) {
     }
 }
 
-#[inline(always)]
-fn field_from_affine_x(pt: &AffinePoint) -> FieldElement {
-    let enc = pt.to_encoded_point(false);
-    let bytes = enc.as_bytes();
-    FieldElement::from_bytes(bytes[1..33].into()).unwrap()
-}
-
-#[inline(always)]
-fn field_from_affine_y(pt: &AffinePoint) -> FieldElement {
-    let enc = pt.to_encoded_point(false);
-    let bytes = enc.as_bytes();
-    FieldElement::from_bytes(bytes[33..65].into()).unwrap()
-}
-
-fn affine_from_xy(x: FieldElement, y: FieldElement) -> AffinePoint {
-    let xb = x.to_bytes();
-    let yb = y.to_bytes();
-    let mut uncomp = [0u8; 65];
-    uncomp[0] = 0x04;
-    uncomp[1..33].copy_from_slice(&xb);
-    uncomp[33..65].copy_from_slice(&yb);
-    AffinePoint::from_encoded_point(&k256::EncodedPoint::from_bytes(&uncomp).unwrap()).unwrap()
-}
-
 /// Computes [1*G, 2*G, ..., B*G] in affine coordinates using a single field inversion.
-fn precompute_g_multiples(b: usize) -> Vec<(FieldElement, FieldElement, [u8; 32], [u8; 32])> {
+fn precompute_g_multiples() -> [(FieldElement, FieldElement, [u8; 32]); BATCH_AFFINE] {
     let g_proj = ProjectivePoint::GENERATOR;
-    let mut proj_pts = Vec::with_capacity(b);
+    let mut proj_pts = [ProjectivePoint::IDENTITY; BATCH_AFFINE];
     let mut cur = g_proj;
-    for _ in 0..b {
-        proj_pts.push(cur);
+    for i in 0..BATCH_AFFINE {
+        proj_pts[i] = cur;
         cur += g_proj;
     }
 
-    // Batch-normalize projective points to affine using Z coordinates
-    let mut z_vals = Vec::with_capacity(b);
-    for p in &proj_pts {
-        // ProjectivePoint::to_affine() handles normalization cleanly
-        let _ = p;
-        z_vals.push(FieldElement::ONE);
+    // Montgomery batch inversion on projective Z coordinates so we only invert once
+    let mut z_vals = [FieldElement::ONE; BATCH_AFFINE];
+    for i in 0..BATCH_AFFINE {
+        let z = proj_pts[i].z();
+        z_vals[i] = if z == FieldElement::ZERO {
+            FieldElement::ONE
+        } else {
+            z
+        };
     }
 
-    let mut out = Vec::with_capacity(b);
-    for p in proj_pts {
-        let aff = p.to_affine();
-        let x = field_from_affine_x(&aff);
-        let y = field_from_affine_y(&aff);
+    let inv_z = batch_invert_fixed(&z_vals, BATCH_AFFINE);
+
+    let mut out = [(FieldElement::ZERO, FieldElement::ZERO, [0u8; 32]); BATCH_AFFINE];
+    for i in 0..BATCH_AFFINE {
+        let z_inv = inv_z[i];
+        let z_inv2 = z_inv * z_inv;
+        let z_inv3 = z_inv2 * z_inv;
+        let x = proj_pts[i].x() * z_inv2;
+        let y = proj_pts[i].y() * z_inv3;
         let xb: [u8; 32] = x.to_bytes().into();
-        let yb: [u8; 32] = y.to_bytes().into();
-        out.push((x, y, xb, yb));
+        out[i] = (x, y, xb);
     }
     out
 }
 
-/// Given `diffs[0..n]`, returns `inv_diffs[0..n]` where `inv_diffs[i] = diffs[i]^{-1}`
-/// using only ONE field inversion.
-fn batch_invert(diffs: &[FieldElement]) -> Vec<FieldElement> {
-    let n = diffs.len();
+/// Given `diffs[0..n]`, writes `diffs[i]^{-1}` into `out_inv[0..n]`
+/// using only ONE field inversion and zero heap allocations.
+#[inline(always)]
+fn batch_invert_fixed(
+    diffs: &[FieldElement; BATCH_AFFINE],
+    n: usize,
+) -> [FieldElement; BATCH_AFFINE] {
+    let mut prefix = [FieldElement::ONE; BATCH_AFFINE];
+    let mut invs = [FieldElement::ZERO; BATCH_AFFINE];
     if n == 0 {
-        return Vec::new();
+        return invs;
     }
 
-    let mut prefix = Vec::with_capacity(n);
     let mut acc = FieldElement::ONE;
-    for d in diffs {
+    for i in 0..n {
+        let d = if diffs[i] == FieldElement::ZERO {
+            FieldElement::ONE
+        } else {
+            diffs[i]
+        };
         acc = acc * d;
-        prefix.push(acc);
+        prefix[i] = acc;
     }
 
     let mut inv_acc = acc.invert().unwrap();
-    let mut invs = vec![FieldElement::ZERO; n];
 
     for i in (0..n).rev() {
+        let d = if diffs[i] == FieldElement::ZERO {
+            FieldElement::ONE
+        } else {
+            diffs[i]
+        };
         if i == 0 {
             invs[0] = inv_acc;
         } else {
             invs[i] = inv_acc * prefix[i - 1];
-            inv_acc = inv_acc * diffs[i];
+            inv_acc = inv_acc * d;
         }
     }
 
@@ -195,7 +187,7 @@ pub fn scan_batch(
         None
     };
 
-    let g_multiples = precompute_g_multiples(BATCH_AFFINE);
+    let g_multiples = precompute_g_multiples();
     let b_proj = ProjectivePoint::GENERATOR * Scalar::from(BATCH_AFFINE as u32);
 
     let mut base_key_bytes = parse_u256_be_hex(start_hex);
@@ -210,52 +202,40 @@ pub fn scan_batch(
 
     while remaining > 0 {
         let chunk_len = remaining.min(BATCH_AFFINE);
-        let base_aff = base_proj.to_affine();
-        let x0 = field_from_affine_x(&base_aff);
-        let y0 = field_from_affine_y(&base_aff);
+        let base_aff: AffinePoint = base_proj.to_affine();
+        let x0 = base_aff.x();
+        let y0 = base_aff.y();
 
-        // Compute dx_i = g_multiples[i].x - x0 for i = 0..chunk_len
-        let mut diffs = Vec::with_capacity(chunk_len);
+        let mut diffs = [FieldElement::ONE; BATCH_AFFINE];
         for i in 0..chunk_len {
-            diffs.push(g_multiples[i].0 - x0);
+            diffs[i] = g_multiples[i].0 - x0;
         }
 
-        let inv_diffs = batch_invert(&diffs);
+        let inv_diffs = batch_invert_fixed(&diffs, chunk_len);
 
         for i in 0..chunk_len {
-            let (gx, gy, gxb, gyb) = &g_multiples[i];
+            let (gx, gy, gxb) = &g_multiples[i];
             let dx = diffs[i];
 
-            // Fallback if x0 == gx (rare edge case): use base point directly
-            let (x3, y3, xb3, yb3) = if dx == FieldElement::ZERO {
-                let xb0: [u8; 32] = x0.to_bytes().into();
-                let yb0: [u8; 32] = y0.to_bytes().into();
-                (x0, y0, xb0, yb0)
+            let (xb3, yb3): ([u8; 32], [u8; 32]) = if dx == FieldElement::ZERO {
+                (x0.to_bytes().into(), y0.to_bytes().into())
             } else {
-                // slope lambda = (gy - y0) / (gx - x0)
                 let dy = *gy - y0;
                 let lam = dy * inv_diffs[i];
-                // x3 = lam^2 - x0 - gx
                 let x3 = lam * lam - x0 - *gx;
-                // y3 = lam * (x0 - x3) - y0
                 let y3 = lam * (x0 - x3) - y0;
-                let xb: [u8; 32] = x3.to_bytes().into();
-                let yb: [u8; 32] = y3.to_bytes().into();
-                let _ = (gxb, gyb);
-                (x3, y3, xb, yb)
+                let _ = gxb;
+                (x3.to_bytes().into(), y3.to_bytes().into())
             };
-            let _ = (x3, y3);
 
             let mut digest20 = [0u8; 20];
             if is_evm {
-                // Uncompressed pubkey body is x (32 bytes) || y (32 bytes)
                 Digest::reset(&mut keccak_hasher);
                 Digest::update(&mut keccak_hasher, &xb3);
                 Digest::update(&mut keccak_hasher, &yb3);
                 let hash = keccak_hasher.finalize_reset();
                 digest20.copy_from_slice(&hash[12..32]);
             } else {
-                // Compressed pubkey is (0x02 if y is even else 0x03) || x (32 bytes)
                 let prefix = if (yb3[31] & 1) == 0 { 0x02u8 } else { 0x03u8 };
                 let mut comp = [0u8; 33];
                 comp[0] = prefix;
