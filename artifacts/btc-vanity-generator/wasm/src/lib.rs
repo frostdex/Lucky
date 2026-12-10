@@ -64,7 +64,6 @@ fn add_u32_to_be32(bytes: &mut [u8; 32], add_val: u32) {
     }
 }
 
-/// Precomputes [1*G, 2*G, ..., BATCH_AFFINE*G] in affine coordinates using a single inversion.
 fn precompute_g_multiples() -> [(FieldElement, FieldElement); BATCH_AFFINE] {
     let g_proj = ProjectivePoint::GENERATOR;
     let mut proj_pts = [ProjectivePoint::IDENTITY; BATCH_AFFINE];
@@ -140,17 +139,20 @@ fn batch_invert_fixed(
 }
 
 #[inline(always)]
-fn check_digest20(
-    digest20: &[u8; 20],
+fn match_digest20(
+    digest20: &[u8],
     target_set: &Option<FxHashSet<[u8; 20]>>,
     targets_20bytes: &[u8],
     target_count: usize,
 ) -> bool {
     if let Some(ref set) = target_set {
-        set.contains(digest20)
+        let mut arr = [0u8; 20];
+        arr.copy_from_slice(digest20);
+        set.contains(&arr)
     } else {
         for t in 0..target_count {
-            if &targets_20bytes[t * 20..(t + 1) * 20] == digest20 {
+            let offset = t * 20;
+            if &targets_20bytes[offset..offset + 20] == digest20 {
                 return true;
             }
         }
@@ -159,89 +161,32 @@ fn check_digest20(
 }
 
 #[inline(always)]
-fn check_point_evm(
-    x: &FieldElement,
-    y: &FieldElement,
-    keccak_hasher: &mut Keccak256,
-    target_set: &Option<FxHashSet<[u8; 20]>>,
-    targets_20bytes: &[u8],
-    target_count: usize,
-) -> bool {
-    let xb: [u8; 32] = x.to_bytes().into();
-    let yb: [u8; 32] = y.to_bytes().into();
-    Digest::reset(keccak_hasher);
-    Digest::update(keccak_hasher, &xb);
-    Digest::update(keccak_hasher, &yb);
-    let hash = keccak_hasher.finalize_reset();
-
-    let mut digest20 = [0u8; 20];
-    digest20.copy_from_slice(&hash[12..32]);
-    check_digest20(&digest20, target_set, targets_20bytes, target_count)
-}
-
-#[inline(always)]
-fn check_point_btc(
-    x: &FieldElement,
-    y: &FieldElement,
-    sha_hasher: &mut Sha256,
-    rip_hasher: &mut Ripemd160,
-    target_set: &Option<FxHashSet<[u8; 20]>>,
-    targets_20bytes: &[u8],
-    target_count: usize,
-) -> bool {
-    let xb: [u8; 32] = x.to_bytes().into();
-    let prefix = if bool::from(y.is_odd()) { 0x03u8 } else { 0x02u8 };
-    let mut comp = [0u8; 33];
-    comp[0] = prefix;
-    comp[1..33].copy_from_slice(&xb);
-
-    Digest::reset(sha_hasher);
-    Digest::update(sha_hasher, &comp);
-    let sha = sha_hasher.finalize_reset();
-
-    Digest::reset(rip_hasher);
-    Digest::update(rip_hasher, &sha);
-    let rip = rip_hasher.finalize_reset();
-
-    let mut digest20 = [0u8; 20];
-    digest20.copy_from_slice(&rip[..20]);
-    check_digest20(&digest20, target_set, targets_20bytes, target_count)
-}
-
-#[wasm_bindgen]
-pub fn scan_batch(
-    start_hex: &str,
-    count: u32,
-    is_evm: bool,
-    targets_20bytes: &[u8],
-) -> Vec<u8> {
-    let target_count = targets_20bytes.len() / 20;
-    if target_count == 0 || count == 0 {
-        return vec![0u8];
+fn format_hit(base_key_bytes: &[u8; 32], offset: u32) -> Vec<u8> {
+    let mut matched_key = *base_key_bytes;
+    if offset > 0 {
+        add_u32_to_be32(&mut matched_key, offset);
     }
+    let mut out = Vec::with_capacity(33);
+    out.push(1u8);
+    out.extend_from_slice(&matched_key);
+    out
+}
 
-    let target_set: Option<FxHashSet<[u8; 20]>> = if target_count > 64 {
-        let mut set = FxHashSet::with_capacity_and_hasher(target_count, Default::default());
-        for t in 0..target_count {
-            let mut item = [0u8; 20];
-            item.copy_from_slice(&targets_20bytes[t * 20..(t + 1) * 20]);
-            set.insert(item);
-        }
-        Some(set)
-    } else {
-        None
-    };
-
+fn scan_batch_btc(
+    mut base_key_bytes: [u8; 32],
+    mut base_proj: ProjectivePoint,
+    count: u32,
+    targets_20bytes: &[u8],
+    target_count: usize,
+    target_set: &Option<FxHashSet<[u8; 20]>>,
+) -> Vec<u8> {
     let g_multiples = precompute_g_multiples();
     let step_proj = ProjectivePoint::GENERATOR * Scalar::from((BATCH_AFFINE + 1) as u32);
 
-    let mut base_key_bytes = parse_u256_be_hex(start_hex);
-    let base_scalar = Scalar::reduce(U256::from_be_slice(&base_key_bytes));
-    let mut base_proj = ProjectivePoint::GENERATOR * base_scalar;
-
-    let mut keccak_hasher = Keccak256::new();
     let mut sha_hasher = Sha256::new();
     let mut rip_hasher = Ripemd160::new();
+    let mut comp_buf = [0u8; 33];
+    let mut diffs = [FieldElement::ONE; BATCH_AFFINE];
 
     let mut remaining = count as usize;
 
@@ -250,18 +195,15 @@ pub fn scan_batch(
         let x0 = base_aff.x();
         let y0 = base_aff.y();
 
-        // 1) Check offset 0 (base point itself)
-        let hit0 = if is_evm {
-            check_point_evm(&x0, &y0, &mut keccak_hasher, &target_set, targets_20bytes, target_count)
-        } else {
-            check_point_btc(&x0, &y0, &mut sha_hasher, &mut rip_hasher, &target_set, targets_20bytes, target_count)
-        };
-
-        if hit0 {
-            let mut out = Vec::with_capacity(33);
-            out.push(1u8);
-            out.extend_from_slice(&base_key_bytes);
-            return out;
+        // Check offset 0
+        comp_buf[0] = if bool::from(y0.is_odd()) { 0x03u8 } else { 0x02u8 };
+        comp_buf[1..33].copy_from_slice(&x0.to_bytes());
+        Digest::update(&mut sha_hasher, &comp_buf);
+        let sha = sha_hasher.finalize_reset();
+        Digest::update(&mut rip_hasher, &sha);
+        let rip = rip_hasher.finalize_reset();
+        if match_digest20(&rip[..20], target_set, targets_20bytes, target_count) {
+            return format_hit(&base_key_bytes, 0);
         }
 
         remaining -= 1;
@@ -269,9 +211,7 @@ pub fn scan_batch(
             break;
         }
 
-        // 2) Batch-add 1*G .. chunk_len*G using a single field inversion
         let chunk_len = remaining.min(BATCH_AFFINE);
-        let mut diffs = [FieldElement::ONE; BATCH_AFFINE];
         for i in 0..chunk_len {
             diffs[i] = g_multiples[i].0 - x0;
         }
@@ -297,19 +237,15 @@ pub fn scan_batch(
                 (x3, y3)
             };
 
-            let hit = if is_evm {
-                check_point_evm(&x3, &y3, &mut keccak_hasher, &target_set, targets_20bytes, target_count)
-            } else {
-                check_point_btc(&x3, &y3, &mut sha_hasher, &mut rip_hasher, &target_set, targets_20bytes, target_count)
-            };
+            comp_buf[0] = if bool::from(y3.is_odd()) { 0x03u8 } else { 0x02u8 };
+            comp_buf[1..33].copy_from_slice(&x3.to_bytes());
+            Digest::update(&mut sha_hasher, &comp_buf);
+            let sha = sha_hasher.finalize_reset();
+            Digest::update(&mut rip_hasher, &sha);
+            let rip = rip_hasher.finalize_reset();
 
-            if hit {
-                let mut matched_key = base_key_bytes;
-                add_u32_to_be32(&mut matched_key, (i + 1) as u32);
-                let mut out = Vec::with_capacity(33);
-                out.push(1u8);
-                out.extend_from_slice(&matched_key);
-                return out;
+            if match_digest20(&rip[..20], target_set, targets_20bytes, target_count) {
+                return format_hit(&base_key_bytes, (i + 1) as u32);
             }
         }
 
@@ -319,4 +255,133 @@ pub fn scan_batch(
     }
 
     vec![0u8]
+}
+
+fn scan_batch_evm(
+    mut base_key_bytes: [u8; 32],
+    mut base_proj: ProjectivePoint,
+    count: u32,
+    targets_20bytes: &[u8],
+    target_count: usize,
+    target_set: &Option<FxHashSet<[u8; 20]>>,
+) -> Vec<u8> {
+    let g_multiples = precompute_g_multiples();
+    let step_proj = ProjectivePoint::GENERATOR * Scalar::from((BATCH_AFFINE + 1) as u32);
+
+    let mut keccak_hasher = Keccak256::new();
+    let mut uncomp_buf = [0u8; 64];
+    let mut diffs = [FieldElement::ONE; BATCH_AFFINE];
+
+    let mut remaining = count as usize;
+
+    while remaining > 0 {
+        let base_aff: AffinePoint = base_proj.to_affine();
+        let x0 = base_aff.x();
+        let y0 = base_aff.y();
+
+        // Check offset 0
+        uncomp_buf[0..32].copy_from_slice(&x0.to_bytes());
+        uncomp_buf[32..64].copy_from_slice(&y0.to_bytes());
+        Digest::update(&mut keccak_hasher, &uncomp_buf);
+        let hash = keccak_hasher.finalize_reset();
+        if match_digest20(&hash[12..32], target_set, targets_20bytes, target_count) {
+            return format_hit(&base_key_bytes, 0);
+        }
+
+        remaining -= 1;
+        if remaining == 0 {
+            break;
+        }
+
+        let chunk_len = remaining.min(BATCH_AFFINE);
+        for i in 0..chunk_len {
+            diffs[i] = g_multiples[i].0 - x0;
+        }
+
+        let inv_diffs = batch_invert_fixed(&diffs, chunk_len);
+
+        for i in 0..chunk_len {
+            let (gx, gy) = g_multiples[i];
+            let dx = diffs[i];
+
+            let (x3, y3) = if dx == FieldElement::ZERO {
+                if gy == y0 {
+                    let dbl = (base_proj + base_proj).to_affine();
+                    (dbl.x(), dbl.y())
+                } else {
+                    (FieldElement::ZERO, FieldElement::ZERO)
+                }
+            } else {
+                let dy = gy - y0;
+                let lam = dy * inv_diffs[i];
+                let x3 = lam * lam - x0 - gx;
+                let y3 = lam * (x0 - x3) - y0;
+                (x3, y3)
+            };
+
+            uncomp_buf[0..32].copy_from_slice(&x3.to_bytes());
+            uncomp_buf[32..64].copy_from_slice(&y3.to_bytes());
+            Digest::update(&mut keccak_hasher, &uncomp_buf);
+            let hash = keccak_hasher.finalize_reset();
+
+            if match_digest20(&hash[12..32], target_set, targets_20bytes, target_count) {
+                return format_hit(&base_key_bytes, (i + 1) as u32);
+            }
+        }
+
+        base_proj += step_proj;
+        add_u32_to_be32(&mut base_key_bytes, (chunk_len + 1) as u32);
+        remaining -= chunk_len;
+    }
+
+    vec![0u8]
+}
+
+#[wasm_bindgen]
+pub fn scan_batch(
+    start_hex: &str,
+    count: u32,
+    is_evm: bool,
+    targets_20bytes: &[u8],
+) -> Vec<u8> {
+    let target_count = targets_20bytes.len() / 20;
+    if target_count == 0 || count == 0 {
+        return vec![0u8];
+    }
+
+    let target_set: Option<FxHashSet<[u8; 20]>> = if target_count > 128 {
+        let mut set = FxHashSet::with_capacity_and_hasher(target_count, Default::default());
+        for t in 0..target_count {
+            let mut item = [0u8; 20];
+            item.copy_from_slice(&targets_20bytes[t * 20..(t + 1) * 20]);
+            set.insert(item);
+        }
+        Some(set)
+    } else {
+        None
+    };
+
+    let base_key_bytes = parse_u256_be_hex(start_hex);
+    let base_scalar = Scalar::reduce(U256::from_be_slice(&base_key_bytes));
+    let base_proj = ProjectivePoint::GENERATOR * base_scalar;
+
+    if is_evm {
+        scan_batch_evm(
+            base_key_bytes,
+            base_proj,
+            count,
+            targets_20bytes,
+            target_count,
+            &target_set,
+        )
+    } else {
+        scan_batch_btc(
+            base_key_bytes,
+            base_proj,
+            count,
+            targets_20bytes,
+            target_count,
+            &target_set,
+        )
+    }
 }
